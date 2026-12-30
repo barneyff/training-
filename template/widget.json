@@ -1,0 +1,32 @@
+{
+ "skill": "f578aba9.0120fc8a",
+ "harness": "1.1",
+ "name": "Training Plan",
+ "prompt": "A widget for my training plan: this week's sessions with a tick for each, km left, days to race day, a short summary of each session, optional suggested times around my calendar, and a motivational quote",
+ "look": {
+  "level": 3,
+  "style": "Fell ridge",
+  "idea": "What to train this week, what is left",
+  "hero": "km left this week, a fell ridge that fills",
+  "archetype": "level",
+  "palette": "dusk blue sky, white, sunrise peach",
+  "type": "rounded"
+ },
+ "hosts": [],
+ "location": false,
+ "settings": [],
+ "connector": null,
+ "updates": [
+  {
+   "kind": "clock",
+   "origin": "inferred",
+   "every": 1440
+  },
+  {
+   "kind": "chat",
+   "origin": "asked",
+   "words": "I tell Claude when my plan changes"
+  }
+ ],
+ "feed": true
+}
