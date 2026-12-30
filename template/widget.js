@@ -1,7 +1,9 @@
 // ===== PERSONAL: yours. An update never changes this part. =====
 const dayAt = (year, month, day) => Date.UTC(year, month - 1, day) / 86400000;
 const PLAN = "", CHAT = "";   // links to your own training sheet and chat, or ""
+const STRAVA = "";   // "https://www.strava.com/dashboard" puts a Strava button on each run, or ""
 const CALENDAR = false;   // true once the nightly refresh reads your calendar
+const NIGHTLY = false;   // true once a nightly refresh reads your Google Sheet or calendar
 const FIRST = dayAt(2027, 1, 4), RACE = dayAt(2027, 3, 28);   // the Monday of week 1, and race day
 const EVENTS = [["Parkrun", dayAt(2027, 2, 13)], ["10 km race", RACE]];
 const PACE = { easy: "Easy enough to talk", tempo: "Comfortably hard", hard: "Hard, but even" };   // or your own paces, such as "6:00 to 6:40 /km"
@@ -28,7 +30,7 @@ const WEEKS = [   // 1 line a week: [day, km, title]. 0 km is a weights session.
   [[TUE, 4, "Easy + 4 strides"], [THU, 3, "Easy"], [SUN, 10, "Race: 10 km"]],
 ];
 
-// ===== SHARED: version 1.0. An update replaces everything from here down. =====
+// ===== SHARED: version 1.1. An update replaces everything from here down. =====
 const FULL = { maxWidth: "infinity", maxHeight: "infinity" }, LEFT = { maxWidth: "infinity", frameAlign: "leading" };
 const DAY = 86400000;
 const FORMATS = new Map(), formatOf = (locale, options) => { const key = locale + JSON.stringify(options); if (!FORMATS.has(key)) FORMATS.set(key, new Intl.DateTimeFormat(locale, options)); return FORMATS.get(key); };
@@ -51,7 +53,8 @@ const SLOTS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];   // a session'
 // data.json holds only the kind and the times of what is in the way, never a title: busy, free (a good time to run), away (a long shift).
 const minutesOf = text => { const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/.exec(String(text)); return m ? dayAt(+m[1], +m[2], +m[3]) * 1440 + m[4] * 60 + +m[5] : NaN; };
 const nowOf = ctx => { const p = {}; for (const { type, value } of formatOf("en-GB", { timeZone: ctx.timeZone, hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(new Date(ctx.now))) p[type] = +value; return p.hour * 60 + p.minute; };
-const SHIFT = "Busy day", OLD = 49 * 3600000;   // 2 nights with no new times
+const SHIFT = "Busy day", OLD = 49 * 3600000;   // 2 nights with no new data
+const REFRESHED = CALENDAR || (typeof NIGHTLY !== "undefined" && NIGHTLY), STALE = CALENDAR ? "No new times" : "Not updated";   // version 1.0 had no NIGHTLY
 const suggest = (s, day, after, today, now, ev, until) => {   // the start in minutes of the day, SHIFT, or null
   if (!ev || day >= until || day < today || s.on || /^Race/.test(s.title)) return null;
   if (/parkrun/i.test(s.title)) return 540;
@@ -67,7 +70,7 @@ const suggest = (s, day, after, today, now, ev, until) => {   // the start in mi
 const read = ctx => {
   const today = dayOf(ctx.now, ctx.timeZone), raw = Math.floor((today - FIRST) / 7), i = Math.max(0, Math.min(raw, WEEKS.length - 1)), w = WEEKS[i], start = FIRST + 7 * i;
   const over = raw >= WEEKS.length;
-  const old = CALENDAR && !!ctx.state.at && ctx.now >= ctx.state.at + OLD, ev = CALENDAR && Array.isArray(ctx.state.ev) && !old ? ctx.state.ev : null, until = ctx.state.until, now = nowOf(ctx);
+  const old = REFRESHED && !!ctx.state.at && ctx.now >= ctx.state.at + OLD, ev = CALENDAR && Array.isArray(ctx.state.ev) && !old ? ctx.state.ev : null, until = ctx.state.until, now = nowOf(ctx);
   let last = -1, after = 0;
   const items = over ? [] : w.map(([day, km, title]) => ({ id: (km ? "" : "g") + SLOTS[day], day, km, title })).flatMap(s => {   // a revised plan: data.json moves, changes or skips one session
     const c = (ctx.state.changes ?? []).find(c => c.week === start && c.slot === s.id);
@@ -103,7 +106,7 @@ const shortQuote = p => QUOTE && quoteOf(p).short ? t("“" + quoteOf(p).short +
 
 const LABEL = (ctx, p) => p.over ? "Plan" : p.early ? "From " + sayDay(p.start, ctx.locale, { day: "numeric", month: "short" }) : p.left ? "Left this week" : "This week";
 const HERO = p => p.over ? "Finished" : p.left ? kmText(p.left) : p.total ? "Done" : "Rest";
-const RACEIN = p => p.old ? "No new times" : p.toRace > 0 ? count(p.toRace, "day") + " to go" : p.toRace === 0 ? "Race day" : "Race done";
+const RACEIN = p => p.old ? STALE : p.toRace > 0 ? count(p.toRace, "day") + " to go" : p.toRace === 0 ? "Race day" : "Race done";
 const tick = on => Icon(on ? "check-circle" : "circle", { style: on ? "fill" : "regular", label: on ? "Done" : "Not done", font: 20, color: on ? GLOW : "#FFFFFFC0" });
 const empty = (ctx, p) => VStack({ ...FULL, align: "leading", spacing: 4, frameAlign: "leading" }, t(p.over ? "Plan complete" : "Rest week", 17, "semibold"), second(p.over ? "Time for a new goal" : "Walk if you like", 15));
 
@@ -131,9 +134,9 @@ const detail = (p, h, w) => { const s = p.open, tall = h > 200, gym = !s.km, abo
   const move = m => HStack({ spacing: 6, maxWidth: "infinity", height: tall ? 32 : 24 }, t(m[0], tall ? 15 : 13, "semibold"), Spacer({ minLength: 0 }), t(tall ? m[1] : m[1].replace(" a leg", "/leg"), tall ? 15 : 13, "regular", { color: GRAY, layoutPriority: 1 }));
   return VStack({ align: "leading", spacing: tall ? 12 : 6, height: h, maxWidth: "infinity", frameAlign: "topLeading" },
     HStack({ spacing: 8, height: 32, maxWidth: "infinity" }, Button({ action: "close" }, Icon("caret-left", { label: "Back", font: 17, weight: "semibold", color: INK, width: 32, height: 32, background: "#FFFFFF2E", clip: "circle" })),
-      t(gym ? s.title.replace("Weights: legs", "Leg weights").replace("Weights: upper", "Upper body") : s.title, 15, "semibold", LEFT), gym ? go(CHAT, "Log") : null,
+      t(gym ? s.title.replace("Weights: legs", "Leg weights").replace("Weights: upper", "Upper body") : s.title, 15, "semibold", LEFT), gym ? go(CHAT, "Log") : go(typeof STRAVA !== "undefined" && STRAVA, "Strava", 9),
       Button({ action: "toggle", args: { key: s.key } }, Icon(s.on ? "check-circle" : "check", { style: s.on ? "fill" : "bold", label: s.on ? "Done" : "Mark as done", font: 17, color: s.on ? INK : COLORS.onAccent, width: 32, height: 32, background: s.on ? "#FFFFFF2E" : GLOW, clip: "circle" }))),
-    tall || !gym ? t(when(s) + (s.km ? " · " + kmText(s.km) : "") + (p.old ? " · No new times" : ""), 15, "semibold", { color: tone(s, INK) }) : null,
+    tall || !gym ? t(when(s) + (s.km ? " · " + kmText(s.km) : "") + (p.old ? " · " + STALE : ""), 15, "semibold", { color: tone(s, INK) }) : null,
     gym ? tall ? VStack({ spacing: 0, maxWidth: "infinity" }, ...moves.map(move)) : HStack({ spacing: 16, align: "top", maxWidth: "infinity" }, ...[0, 1].map(c => VStack({ spacing: 0, ...LEFT }, ...moves.filter((_, k) => k % 2 === c).map(move))))
       : VStack({ align: "leading", spacing: tall ? 12 : 6, ...LEFT }, HStack({ spacing: 10 }, t("Effort " + about[1] + "/10", 15, "semibold"), Dots({ data: Array.from({ length: 10 }, (_, k) => k < about[1] ? 1 : 0), columns: 10, gap: 0.4, color: GLOW, empty: TRACK, width: 130, height: 10, label: "Effort out of 10" })),
         tall ? line(about[2]) : null, line(tall ? about[3] : about[2] + ". " + about[3], tall ? 15 : 13)),
@@ -179,12 +182,12 @@ widget = {
       return VStack({ ...root, align: "leading", spacing: 0 },
         HStack({ spacing: 8, height: 28, maxWidth: "infinity" }, t(n ? n.day : p.over ? "Plan" : "Week", 15, "semibold", { minScale: 0.7, color: n?.isToday ? GLOW : INK, ...LEFT }), key("arrow-bend-up-left", "Undo", "undo", can), key("check", "Done", "finish", !!n, true)),
         t(n ? (n.km ? kmText(n.km) : "Weights") : HERO(p), 28, "bold", { height: 36, minScale: 0.7, contentTransition: "numericText", accentable: true }),
-        second((p.old && n ? "No new times, " : n?.time ? n.time + " · " : "") + (n ? (n.km ? n.title : n.title.replace("Weights: ", "").replace("Weights", "One session")) : RACEIN(p)), 13, { lineLimit: 2, height: 34, frameAlign: "topLeading" }),
+        second((p.old && n ? STALE + ", " : n?.time ? n.time + " · " : "") + (n ? (n.km ? n.title : n.title.replace("Weights: ", "").replace("Weights", "One session")) : RACEIN(p)), 13, { lineLimit: 2, height: 34, frameAlign: "topLeading" }),
         Spacer({ minLength: 0 }), ridge(p.part, W, 22));
     }
     if (f === "medium" && p.open) return VStack({ ...root }, detail(p, R));
     if (f === "medium") return VStack({ ...root, padding: { horizontal: 4 }, align: "leading", spacing: 0 }, List({ id: "week", spacing: 0 },
-      Header({ height: 34 }, VStack({ align: "leading", spacing: 0, ...LEFT }, t(p.old ? "No new times" : p.left ? HERO(p) + " left" : HERO(p), 15, "bold", { height: 18, accentable: true, contentTransition: "numericText", minScale: 0.7 }), shortQuote(p)), ridge(p.part, 44, 22), go(CHAT, "Chat", 9)), p.items.map(row(32))), p.items.length ? null : empty(ctx, p));
+      Header({ height: 34 }, VStack({ align: "leading", spacing: 0, ...LEFT }, t(p.old ? STALE : p.left ? HERO(p) + " left" : HERO(p), 15, "bold", { height: 18, accentable: true, contentTransition: "numericText", minScale: 0.7 }), shortQuote(p)), ridge(p.part, 44, 22), go(CHAT, "Chat", 9)), p.items.map(row(32))), p.items.length ? null : empty(ctx, p));
     const rows = Math.max(p.items.length, 1);
     if (f === "extraWide") { const col = (W - 32) / 2;
       return HStack({ ...root, align: "top", spacing: 32 }, VStack({ align: "leading", spacing: 12, width: col, height: R }, top(ctx, p, 34), quote(p), ridge(p.part, col, 64), road(ctx, p, R - (QUOTE ? 178 : 150))), VStack({ width: col, height: R }, p.open ? detail(p, R) : list(p, Math.min(72, R / rows), ctx))); }
